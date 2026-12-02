@@ -521,7 +521,7 @@ button.tgl-wrap:hover { background: var(--ip-tint); }
   line-height: 1;
 }
 .sb-search { position: relative; padding: 4px 14px 12px; }
-.sb-search::before, .bs-tools::before {
+.sb-search::before, .bs-search::before {
   content: '';
   position: absolute;
   width: 15px;
@@ -863,11 +863,20 @@ body.dragging { cursor: row-resize; }
   flex: none;
   align-items: center;
   gap: 8px;
-  margin: 0 0 4px auto;
-  padding-left: 8px;
+  margin: 0;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--ip-line);
+  flex-wrap: wrap;
 }
-.bs-tools::before { left: 17px; top: calc(50% - 7px); }
-.bs-tools input { width: 164px; min-height: 32px; padding-left: 28px; }
+.bs-search { position: relative; display: inline-flex; margin-left: auto; }
+.bs-search::before { left: 9px; top: calc(50% - 7px); }
+.bs-tools input[type="text"] { width: 164px; min-height: 32px; padding-left: 28px; }
+.bs-follow { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; font-size: 12px; color: var(--ip-text-secondary); }
+.bs-follow input { appearance: none; position: relative; width: 30px; min-height: 18px; height: 18px; margin: 0; padding: 0; border: 1px solid var(--ip-border); border-radius: var(--ip-pill); background: var(--ip-field); cursor: pointer; }
+.bs-follow input::before { content: ''; position: absolute; width: 12px; height: 12px; top: 2px; left: 2px; border-radius: 50%; background: var(--ip-text-muted); }
+.bs-follow input:checked { background: var(--ip-accent); border-color: var(--ip-accent); }
+.bs-follow input:checked::before { left: 14px; background: var(--ip-white); }
+.bs-selection { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ip-accent); font-size: 11px; }
 .bs-tools .icon-btn { width: 26px; min-height: 28px; }
 .bs-count { color: var(--ip-text-muted); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bs-count:empty { display: none; }
@@ -1051,7 +1060,7 @@ td.cell-link:hover { text-decoration-style: solid; }
   .sidebar.min { box-shadow: none; }
   .content-area { --ip-frame: 10px; }
   .bs-nav, .bs-body { padding-inline: 10px; }
-  .bs-tools input { width: 126px; }
+  .bs-tools input[type="text"] { width: 126px; }
 }
 @media (max-width: 760px) {
   header { padding-bottom: 8px; }
@@ -1289,11 +1298,16 @@ td.cell-link:hover { text-decoration-style: solid; }
     <button class="bs-tab" data-tab="res">Ресурсы и мощности (<span id="cntRes">0</span>)</button>
     <button class="bs-tab" data-tab="prodsource">Рецептуры PDS (<span id="cntPds">0</span>)</button>
     <button class="bs-tab" data-tab="audit">Предупреждения (<span id="cntAudit">0</span>)</button>
-    <div class="bs-tools">
-      <input type="text" id="tblSearch" placeholder="Поиск в таблице..." aria-label="Поиск в таблице">
+  </div>
+  <div class="bs-tools">
+      <label class="bs-follow" title="В таблицах — только данные выбранного узла или транспортной связи. Не меняет охват графа.">
+        <input type="checkbox" role="switch" id="tblFollowSelection" aria-describedby="tblSelectionStatus">
+        По выбранному объекту
+      </label>
+      <span class="bs-selection" id="tblSelectionStatus" role="status" aria-live="polite"></span>
+      <span class="bs-search"><input type="text" id="tblSearch" placeholder="Поиск в таблице..." aria-label="Поиск в таблице"></span>
       <span class="bs-count" id="tblCount"></span>
       <button class="icon-btn" id="bCollapseSheet" title="Свернуть / развернуть таблицы" aria-label="Свернуть или развернуть таблицы">▾</button>
-    </div>
   </div>
   <div class="bs-body" id="bsBody"></div>
 </div>
@@ -1525,6 +1539,8 @@ let NODE_SCOPE_MODE = 'chain';
 let NODE_DIRECTION_MODE = 'both';
 
 let FOCUS_NODE_ID = null;
+let FOCUS_EDGE = null; // { from, to } — выбранная агрегированная транспортная связь
+let TABLE_FOLLOW_SELECTION = false; // по умолчанию прежний, общий срез таблиц
 let VIEW_MODE = 'graph';
 let ACTIVE_TAB = 'sku';
 let WARN_HIGHLIGHT = false;
@@ -2022,8 +2038,8 @@ function computeNodeScope(tlane, selected, scopeMode, directionMode) {
   const walkDir = (adj) => {
     const seen = new Set(selected);
     const q = [...selected];
-    while (q.length) {
-      const cur = q.shift();
+    for (let qi = 0; qi < q.length; qi++) {
+      const cur = q[qi];
       (adj.get(cur) || []).forEach((nx) => { if (!seen.has(nx)) { seen.add(nx); q.push(nx); } });
     }
     return seen;
@@ -2080,25 +2096,51 @@ function getFilteredDataset() {
     res = res.filter((r) => activeLocs.has(r.loc));
   }
 
-  // Фокус на узле превращается в фильтр цепочки для нижних таблиц:
-  // оставляем весь связный upstream/downstream подграф, а не только сам узел.
-  if (FOCUS_NODE_ID) {
-    const adj = new Map();
-    const link = (a, b) => { if (!adj.has(a)) adj.set(a, new Set()); adj.get(a).add(b); };
-    tlane.forEach((t) => { link(t.locfr, t.locto); link(t.locto, t.locfr); });
-    const chainLocs = new Set([FOCUS_NODE_ID]);
-    const queue = [FOCUS_NODE_ID];
-    while (queue.length) {
-      const loc = queue.shift();
-      (adj.get(loc) || []).forEach((next) => { if (!chainLocs.has(next)) { chainLocs.add(next); queue.push(next); } });
-    }
-    tlane = tlane.filter((t) => chainLocs.has(t.locfr) && chainLocs.has(t.locto));
-    pds = pds.filter((p) => chainLocs.has(p.loc));
-    sku = sku.filter((x) => chainLocs.has(x.loc));
-    res = res.filter((r) => chainLocs.has(r.loc));
+  // Фокус на графе использует тот же охват, что и выбор узлов в сайдбаре.
+  // Прежний ненаправленный обход игнорировал «Соседи» и захватывал чужие ветки.
+  const focused = graphSelectionLocations();
+  if (focused.size) {
+    const scope = computeNodeScope(tlane, focused, NODE_SCOPE_MODE, NODE_DIRECTION_MODE);
+    tlane = scope.tlane;
+    pds = pds.filter((p) => scope.locs.has(p.loc));
+    sku = sku.filter((x) => scope.locs.has(x.loc));
+    res = res.filter((r) => scope.locs.has(r.loc));
   }
 
   return { tlane, pds, sku, res };
+}
+
+function graphSelectionLocations() {
+  return new Set(FOCUS_NODE_ID ? [FOCUS_NODE_ID] : FOCUS_EDGE ? [FOCUS_EDGE.from, FOCUS_EDGE.to] : []);
+}
+
+/* Привязка нижних таблиц независима от режима охвата графа. Узел: все его SKU,
+   ресурсы (все периоды), PDS и входящие/исходящие плечи. Связь: все её плечи,
+   их продукты на концах связи, ресурсы концов и относящиеся к ним предупреждения.
+   Глобальные фильтры всегда продолжают действовать. Без выбора не скрываем данные. */
+function getTableDataset() {
+  const ds = getFilteredDataset();
+  const audit = MODEL.audit;
+  const locs = graphSelectionLocations();
+  if (!TABLE_FOLLOW_SELECTION || !locs.size) return { ...ds, audit };
+  const tlane = ds.tlane.filter((t) => FOCUS_EDGE
+    ? t.locfr === FOCUS_EDGE.from && t.locto === FOCUS_EDGE.to
+    : locs.has(t.locfr) || locs.has(t.locto));
+  const items = new Set(tlane.map((t) => t.item));
+  const belongs = (r) => locs.has(r.loc) && (!FOCUS_EDGE || items.has(r.item));
+  return {
+    tlane,
+    sku: ds.sku.filter(belongs),
+    pds: ds.pds.filter(belongs),
+    res: ds.res.filter((r) => locs.has(r.loc)),
+    audit: audit.filter((a) => (a.locs || []).some((loc) => locs.has(loc)))
+  };
+}
+
+function selectGraphObject(nodeId, edge = null) {
+  FOCUS_NODE_ID = nodeId;
+  FOCUS_EDGE = nodeId ? null : edge;
+  ROW_LIMIT = ROW_STEP;
 }
 
 function resetFilters() {
@@ -2106,7 +2148,7 @@ function resetFilters() {
   FILTERS.pds.clear();
   FILTERS.nodes.clear();
   FILTERS.mots.clear();
-  FOCUS_NODE_ID = null;
+  selectGraphObject(null);
 }
 
 const getRelatedPdsSet = (items) => new Set(MODEL.prodsource.filter((p) => items.has(p.item)).map((p) => p.prodsource));
@@ -2272,6 +2314,7 @@ function buildGraphTopology(relayout) {
     e.maxLt = Math.max(e.maxLt, t.leadtime);
   });
 
+  graphSelectionLocations().forEach(addNode);
   pds.forEach((p) => addNode(p.loc));
   if (!tlane.length && sku.length) sku.forEach((s) => addNode(s.loc));
 
@@ -2453,8 +2496,8 @@ function getLineageInfo(targetId) {
     const nodes = new Set([targetId]);
     const eIdx = new Set();
     const q = [targetId];
-    while (q.length) {
-      const cur = q.shift();
+    for (let qi = 0; qi < q.length; qi++) {
+      const cur = q[qi];
       (adj.get(cur) || []).forEach((lnk) => {
         eIdx.add(lnk.i);
         if (!nodes.has(lnk.to)) { nodes.add(lnk.to); q.push(lnk.to); }
@@ -2556,7 +2599,8 @@ function renderScene(ctx, opt) {
     const inChain = !lineage || lineage.activeEdgeIdxs.has(idx);
     const inWarn = !warnLocs || warnLocs.has(e.from.id) || warnLocs.has(e.to.id);
     const active = inChain && inWarn;
-    const emphasised = active && (lineage || warnLocs);
+    const selectedEdge = opt.focusEdge && e.from.id === opt.focusEdge.from && e.to.id === opt.focusEdge.to;
+    const emphasised = active && (lineage || warnLocs || selectedEdge);
 
     ctx.beginPath();
     let mx, my, ex, ey;
@@ -2583,6 +2627,7 @@ function renderScene(ctx, opt) {
     else { ctx.strokeStyle = P.edge; ctx.lineWidth = 1.3; }
     // Толщина отражает число свёрнутых плеч
     if (active && e.lanes.length > 1) ctx.lineWidth += Math.min(2, Math.log2(e.lanes.length));
+    if (selectedEdge) { ctx.strokeStyle = P.selected; ctx.lineWidth += 1.5; }
     ctx.stroke();
 
     const aL = active ? 7 : 5;
@@ -2719,7 +2764,7 @@ function drawGraph() {
 
   renderScene(ctx, {
     zoom: GRAPH.zoom, panX: GRAPH.panX, panY: GRAPH.panY,
-    focusId: FOCUS_NODE_ID, warnMode: WARN_HIGHLIGHT, hoverId: HOVER_NODE_ID
+    focusId: FOCUS_NODE_ID, focusEdge: FOCUS_EDGE, warnMode: WARN_HIGHLIGHT, hoverId: HOVER_NODE_ID
   });
 }
 
@@ -2819,7 +2864,12 @@ function endPointer(e) {
   if (!moved && Date.now() - downAt < 400 && pointers.size === 0) {
     const p = toWorld(e.clientX, e.clientY);
     const hit = hitNode(p);
-    FOCUS_NODE_ID = hit ? (FOCUS_NODE_ID === hit.id ? null : hit.id) : null;
+    const edge = hit ? null : hitEdge(p);
+    if (hit) selectGraphObject(FOCUS_NODE_ID === hit.id ? null : hit.id);
+    else if (edge) {
+      const same = FOCUS_EDGE && FOCUS_EDGE.from === edge.from.id && FOCUS_EDGE.to === edge.to.id;
+      selectGraphObject(null, same ? null : { from: edge.from.id, to: edge.to.id });
+    } else selectGraphObject(null);
     refreshUI();
   }
   dragNode = null;
@@ -2958,7 +3008,7 @@ function renderMatrixView() {
 $('matrixTableHost').addEventListener('click', (e) => {
   const cell = e.target.closest('.matrix-cell-active');
   if (!cell) return;
-  FOCUS_NODE_ID = cell.dataset.fr;
+  selectGraphObject(cell.dataset.fr);
   switchMode('graph');
   toast('Открыта цепочка узла ' + cell.dataset.fr, 'info');
 });
@@ -3023,8 +3073,7 @@ function renderSidebarNodes() {
   treeEl.innerHTML = parts.join('') || '<div style="padding:16px;text-align:center;color:var(--ip-text-muted)">Узлов не найдено</div>';
 }
 
-/* Переключатель охвата фильтра узлов: подсвечивает активный режим и
-   приглушает весь блок, пока ни один узел не выбран (фильтр узлов неактивен). */
+/* Переключатель охвата: активен и для узлов сайдбара, и для фокуса на графе. */
 function renderNodeModeSwitch() {
   const wrap = $('sbNodeMode');
   if (!wrap) return;
@@ -3046,7 +3095,7 @@ function renderNodeModeSwitch() {
       : (NODE_DIRECTION_MODE === 'downstream' ? 'только сбыт ↓' : 'весь поток ↑↓');
     state.textContent = scopeTxt + ' · ' + dirTxt;
   }
-  wrap.classList.toggle('dim', !FILTERS.nodes.size);
+  wrap.classList.toggle('dim', !FILTERS.nodes.size && !graphSelectionLocations().size);
 }
 
 $('sbNodeMode').addEventListener('click', (e) => {
@@ -3170,7 +3219,7 @@ function renderFilterPills() {
   $('lblCurMot').textContent = FILTERS.mots.size === 0 ? 'Вид транспорта: Все' : (FILTERS.mots.size === 1 ? [...FILTERS.mots][0] : 'Виды транспорта (' + FILTERS.mots.size + ')');
   $('bMotPop').classList.toggle('on', FILTERS.mots.size > 0);
 
-  $('bResetAllFilters').disabled = !(FILTERS.items.size || FILTERS.pds.size || FILTERS.nodes.size || FILTERS.mots.size || FOCUS_NODE_ID);
+  $('bResetAllFilters').disabled = !(FILTERS.items.size || FILTERS.pds.size || FILTERS.nodes.size || FILTERS.mots.size || FOCUS_NODE_ID || FOCUS_EDGE);
 }
 
 $('listItems').addEventListener('change', (e) => {
@@ -3309,13 +3358,13 @@ const TABLE_DEFS = {
       { k: 'obj', t: 'Объект', bold: true },
       { k: 'msg', t: 'Суть проверки', wrap: true }
     ],
-    rows: () => MODEL.audit
+    rows: (ds) => ds.audit
   }
 };
 const LEVEL_LABEL = { err: 'Критично', warn: 'Внимание', info: 'Инфо' };
 
 function currentTableRows() {
-  const ds = getFilteredDataset();
+  const ds = getTableDataset();
   let rows = TABLE_DEFS[ACTIVE_TAB].rows(ds);
   if (TABLE_QUERY) {
     const q = TABLE_QUERY.toLowerCase();
@@ -3334,13 +3383,22 @@ function currentTableRows() {
   return rows;
 }
 
+function renderTableSelectionSwitch() {
+  $('tblFollowSelection').checked = TABLE_FOLLOW_SELECTION;
+  const target = FOCUS_NODE_ID || (FOCUS_EDGE ? FOCUS_EDGE.from + ' → ' + FOCUS_EDGE.to : '');
+  const text = !TABLE_FOLLOW_SELECTION ? '' : target || 'Выберите объект на графе';
+  $('tblSelectionStatus').textContent = text;
+  $('tblSelectionStatus').title = text;
+}
+
 function renderBottomTable() {
-  const ds = getFilteredDataset();
+  const ds = getTableDataset();
+  renderTableSelectionSwitch();
   $('cntSku').textContent = ds.sku.length;
   $('cntTlane').textContent = ds.tlane.length;
   $('cntRes').textContent = ds.res.length;
   $('cntPds').textContent = ds.pds.length;
-  $('cntAudit').textContent = MODEL.audit.length;
+  $('cntAudit').textContent = ds.audit.length;
 
   const def = TABLE_DEFS[ACTIVE_TAB];
   const cols = tableCols(def, ds);
@@ -3397,7 +3455,7 @@ $('bsBody').addEventListener('click', (e) => {
   }
   const td = e.target.closest('td.cell-link');
   if (td) {
-    FOCUS_NODE_ID = td.dataset.goto;
+    selectGraphObject(td.dataset.goto);
     switchMode('graph');
     refreshUI();
   }
@@ -3428,6 +3486,9 @@ function refreshUI(relayout) {
     const info = getLineageInfo(FOCUS_NODE_ID);
     fWrap.style.display = 'block';
     $('focusPillText').textContent = 'Фокус: ' + FOCUS_NODE_ID + (info ? ' (↑' + info.upCount + ' / ↓' + info.dnCount + ')' : '');
+  } else if (FOCUS_EDGE) {
+    fWrap.style.display = 'block';
+    $('focusPillText').textContent = 'Связь: ' + FOCUS_EDGE.from + ' → ' + FOCUS_EDGE.to;
   } else {
     fWrap.style.display = 'none';
   }
@@ -3500,7 +3561,7 @@ const SHEET_COLS = {
 
 function exportXlsx() {
   try {
-    const ds = getFilteredDataset();
+    const ds = getTableDataset();
     const wb = XLSX.utils.book_new();
     const add = (name, rows, cols) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.map((r) => {
       const o = {};
@@ -3511,7 +3572,7 @@ function exportXlsx() {
     add('res', ds.res, resColsFor(ds.res).map((c) => c.k));
     add('prodsource', ds.pds, SHEET_COLS.prodsource);
     add('tlane', ds.tlane, SHEET_COLS.tlane);
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(MODEL.audit.map((a) => ({
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ds.audit.map((a) => ({
       Уровень: LEVEL_LABEL[a.type], Категория: a.cat, Объект: a.obj, Сообщение: a.msg
     }))), 'audit');
     XLSX.writeFile(wb, 'inplan-network-' + new Date().toISOString().slice(0, 10) + '.xlsx');
@@ -3522,7 +3583,7 @@ function exportXlsx() {
 }
 
 function exportCsv() {
-  const ds = getFilteredDataset();
+  const ds = getTableDataset();
   const def = TABLE_DEFS[ACTIVE_TAB];
   const cols = tableCols(def, ds);
   const rows = currentTableRows();
@@ -3551,7 +3612,7 @@ function exportPng() {
   ctx.scale(scale, scale);
   renderScene(ctx, {
     zoom: 1, panX: pad - b.x1, panY: pad - b.y1,
-    focusId: FOCUS_NODE_ID, warnMode: WARN_HIGHLIGHT, hoverId: null
+    focusId: FOCUS_NODE_ID, focusEdge: FOCUS_EDGE, warnMode: WARN_HIGHLIGHT, hoverId: null
   });
   off.toBlob((blob) => {
     downloadBlob(blob, 'inplan-graph-' + new Date().toISOString().slice(0, 10) + '.png');
@@ -3611,6 +3672,7 @@ function persistUI() {
       dirRev: LAYOUT_REVERSE,
       nodeScope: NODE_SCOPE_MODE,
       nodeDir: NODE_DIRECTION_MODE,
+      tableFollowSelection: TABLE_FOLLOW_SELECTION,
       sheetH: $('bottomSheet').style.height || '',
       sheetCollapsed: $('bottomSheet').classList.contains('collapsed'),
       sbMin: $('sidebar').classList.contains('min')
@@ -3634,6 +3696,7 @@ function restoreSession() {
   let ui = {};
   try { ui = JSON.parse(localStorage.getItem(LS_UI) || '{}'); } catch (e) { void e; }
   document.documentElement.setAttribute('data-theme', ui.theme === 'dark' ? 'dark' : 'light');
+  TABLE_FOLLOW_SELECTION = ui.tableFollowSelection === true;
 
   let restored = false;
   try {
@@ -4226,13 +4289,19 @@ $('btnMotClr').onclick = () => { FILTERS.mots.clear(); refreshUI(); };
 $('listMot').addEventListener('change', (e) => { const m = e.target.dataset.mot; if (!m) return; if (FILTERS.mots.has(m)) FILTERS.mots.delete(m); else FILTERS.mots.add(m); refreshUI(); });
 $('btnNodesClr').onclick = () => { FILTERS.nodes.clear(); refreshUI(); };
 $('bResetAllFilters').onclick = () => { resetFilters(); refreshUI(); };
-$('bClearFocus').onclick = () => { FOCUS_NODE_ID = null; refreshUI(); };
+$('bClearFocus').onclick = () => { selectGraphObject(null); refreshUI(); };
 $('bShowSelected').onclick = () => zoomToSelectedNodes();
 
 $('qItem').oninput = debounce(renderFilterPills, 120);
 $('qPds').oninput = debounce(renderFilterPills, 120);
 $('qMot').oninput = debounce(renderFilterPills, 120);
 $('sbSearchInput').oninput = debounce(renderSidebarNodes, 120);
+$('tblFollowSelection').onchange = (e) => {
+  TABLE_FOLLOW_SELECTION = e.target.checked;
+  ROW_LIMIT = ROW_STEP;
+  renderBottomTable();
+  persistUI();
+};
 $('tblSearch').oninput = debounce((e) => { TABLE_QUERY = e.target.value.trim(); ROW_LIMIT = ROW_STEP; renderBottomTable(); }, 160);
 
 // Режимы
@@ -4401,12 +4470,13 @@ if (typeof ResizeObserver !== 'undefined') {
 
 // Клавиатура
 document.addEventListener('keydown', (e) => {
-  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+  const typing = e.target.isContentEditable || (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) &&
+    !['checkbox', 'radio', 'range', 'button', 'submit'].includes(e.target.type));
   if (e.key === 'Escape') {
     if ($('chDlg').classList.contains('show')) { closeChDialog(); return; }
     if (document.querySelector('.pop-wrap.open')) { closeAllPopups(); return; }
     if (typing) { e.target.blur(); return; }
-    if (FOCUS_NODE_ID) { FOCUS_NODE_ID = null; refreshUI(); }
+    if (FOCUS_NODE_ID || FOCUS_EDGE) { selectGraphObject(null); refreshUI(); }
     return;
   }
   if (typing) return;
