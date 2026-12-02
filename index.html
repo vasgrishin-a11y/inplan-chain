@@ -1569,7 +1569,7 @@ const pickStr = (r, keys) => String(pickCol(r, keys)).trim();
    «prodsource» больше не может быть перехвачен алиасом другого раздела. */
 const SHEET_ALIASES = {
   sku: ['sku', 'skumatrix', 'номенклатура', 'материалы', 'продукты'],
-  res: ['res', 'rescapacity', 'resource', 'ресурс', 'ресурсы', 'мощности'],
+  res: ['rescapacity', 'res', 'resource', 'ресурс', 'ресурсы', 'мощности'],
   prodsource: ['prodsource', 'pds', 'рецепт', 'рецептуры', 'спецификация', 'спецификации'],
   tlane: ['tlane', 'tlaneprodmot', 'transport', 'плечи', 'транспорт', 'отношения'],
   loc: ['loc', 'locations', 'локации', 'локация', 'локации и типы', 'справочник локаций']
@@ -1635,7 +1635,7 @@ const MAPPERS = {
       id,
       equip: resequipnum,
       loc,
-      name: pickStr(r, ['name', 'Ресурс: наименование', 'Наименование ресурса']),
+      name: pickStr(r, ['name', 'resdescr', 'Ресурс: наименование', 'Наименование ресурса']),
       capuom: pickStr(r, ['capuom', 'ЕИ мощности', 'Ед. изм. мощности']) || 'H',
 
       /* ── rescapacity: полная схема, по строке на период ── */
@@ -3212,37 +3212,56 @@ const RES_CLASSIC_COLS = [
 ];
 const RES_CAPACITY_COLS = [
   { k: 'periodid', t: 'Период (periodid)', code: true, title: 'Код периода: тип периода + дата начала' },
-  { k: 'restype', t: 'Тип ресурса (restype)', num: true },
-  { k: 'availbucketcapacity', t: 'Доступно, брутто (availbucketcapacity)', num: true, title: 'Корзина доступной мощности до резервирования' },
-  { k: 'capaexpansion', t: 'Расширение (capaexpansion)', num: true },
-  { k: 'mincapausage', t: 'Мин. загрузка (mincapausage)', num: true },
-  { k: 'firmedreceiptreserve', t: 'Резерв поступлений (firmedreceiptreserve)', num: true },
-  { k: 'adjustedreceiptreserve', t: 'Резерв, скоррект. (adjustedreceiptreserve)', num: true },
-  { k: 'netavailbucketcapacity', t: 'Доступно, нетто (netavailbucketcapacity)', num: true, title: 'Итоговая доступная мощность — бизнес-ценность строки rescapacity' },
-  { k: 'periodtype', t: 'Тип периода (periodtype)', num: true, title: 'Код типа периода (например, 4 — месяц)' },
-  { k: 'datefr', t: 'Дата с (datefr)', title: 'Начало периода, к которому относится строка' },
-  { k: 'id', t: 'Ресурс (res)', bold: true, title: 'res — системный код ресурса' },
   { k: 'loc', t: 'Локация (loc)', link: true },
+  { k: 'id', t: 'Ресурс (res)', bold: true, title: 'res — системный код ресурса' },
+  { k: 'datefr', t: 'Дата с (datefr)', title: 'Начало периода, к которому относится строка' },
+  { k: 'periodtype', t: 'Тип периода (periodtype)', num: true, title: 'Код типа периода (например, 4 — месяц)' },
+  { k: 'restype', t: 'Тип ресурса (restype)', num: true },
+  { k: 'netavailbucketcapacity', t: 'Доступно, нетто (netavailbucketcapacity)', num: true, title: 'Итоговая доступная мощность — бизнес-ценность строки rescapacity' },
+  { k: 'overridebucketcapacity', t: 'Переопределение (overridebucketcapacity)', num: true },
+  { k: 'availbucketcapacity', t: 'Доступно, брутто (availbucketcapacity)', num: true, title: 'Корзина доступной мощности до резервирования' },
   { k: 'calcavailablebucketcapacity', t: 'Расч. доступность (calcavailablebucketcapacity)', num: true },
+  { k: 'defaultbucketcapacity', t: 'Номинал (defaultbucketcapacity)', num: true },
+  { k: 'calendarcapacity', t: 'Календарный фонд (calendarcapacity)', num: true },
+  { k: 'nominalcapacity', t: 'Паспортная мощность (nominalcapacity)', num: true },
+  { k: 'oee', t: 'OEE', num: true },
   { k: 'resequipnum', t: 'Оборудование (resequipnum)', code: true },
   { k: 'maintenance', t: 'Обслуживание (maintenance)', num: true },
-  { k: 'overridebucketcapacity', t: 'Переопределение (overridebucketcapacity)', num: true },
-  { k: 'oee', t: 'OEE', num: true },
-  { k: 'defaultbucketcapacity', t: 'Номинал (defaultbucketcapacity)', num: true },
-  { k: 'nominalcapacity', t: 'Паспортная мощность (nominalcapacity)', num: true },
-  { k: 'externalmaintenance', t: 'Внешнее обслуживание (externalmaintenance)', num: true },
-  { k: 'calendarcapacity', t: 'Календарный фонд (calendarcapacity)', num: true },
   { k: 'capitalmaintenance', t: 'Кап. обслуживание (capitalmaintenance)', num: true },
-  { k: 'plannedmaintenance', t: 'План. обслуживание (plannedmaintenance)', num: true }
+  { k: 'plannedmaintenance', t: 'План. обслуживание (plannedmaintenance)', num: true },
+  { k: 'externalmaintenance', t: 'Внешнее обслуживание (externalmaintenance)', num: true },
+  { k: 'firmedreceiptreserve', t: 'Резерв поступлений (firmedreceiptreserve)', num: true },
+  { k: 'adjustedreceiptreserve', t: 'Резерв, скоррект. (adjustedreceiptreserve)', num: true },
+  { k: 'capaexpansion', t: 'Расширение (capaexpansion)', num: true },
+  { k: 'mincapausage', t: 'Мин. загрузка (mincapausage)', num: true }
 ];
 const resUsesCapacity = (rows) => rows.length > 0 && rows.some((r) =>
-  r.periodid || r.periodtype != null || r.restype != null || r.resequipnum ||
+  r.periodid || r.periodtype != null ||
   r.netavailbucketcapacity != null || r.availbucketcapacity != null ||
-  r.calcavailablebucketcapacity != null || r.defaultbucketcapacity != null ||
+  r.calcavailablebucketcapacity != null ||
   r.calendarcapacity != null || r.overridebucketcapacity != null ||
   r.nominalcapacity != null || r.maintenance != null ||
   r.oee != null || r.maintpct != null || r.datefr);
-const resColsFor = (rows) => (resUsesCapacity(rows) ? RES_CAPACITY_COLS : RES_CLASSIC_COLS);
+/* Контекст строки остаётся слева; показатели — по заполненности, при равенстве
+   в бизнес-порядке RES_CAPACITY_COLS. Ноль — реальное ограничение, не пустота.
+   Считаем по всем строкам текущего среза, до поиска и порционной отрисовки.
+   Пустые колонки, включая контекстные, всегда в конце. Экспорт использует
+   эту же функцию, поэтому его порядок совпадает с экраном. */
+const RES_CONTEXT_KEYS = new Set(['periodid', 'loc', 'id', 'datefr', 'periodtype', 'restype']);
+function resColsFor(rows) {
+  if (!resUsesCapacity(rows)) return RES_CLASSIC_COLS;
+  const ranked = RES_CAPACITY_COLS.map((col, index) => ({ col, index, filled: 0 }));
+  rows.forEach((row) => {
+    ranked.forEach((entry) => {
+      const value = row[entry.col.k];
+      if (value !== null && value !== undefined && value !== '') entry.filled++;
+    });
+  });
+  const group = (entry) => !entry.filled ? 2 : RES_CONTEXT_KEYS.has(entry.col.k) ? 0 : 1;
+  ranked.sort((a, b) => group(a) - group(b) ||
+    (group(a) === 1 ? b.filled - a.filled : 0) || a.index - b.index);
+  return ranked.map((entry) => entry.col);
+}
 
 /* Колонки активной вкладки: у «res» это функция от данных, у остальных — массив */
 const tableCols = (def, ds) => (typeof def.cols === 'function' ? def.cols(ds) : def.cols);
@@ -3703,6 +3722,7 @@ const CH = {
   online: false,
   dbs: [],
   db: '',
+  resTableManual: false,
   tables: { sku: '', res: '', prodsource: '', tlane: '', loc: '' }
 };
 
@@ -3710,6 +3730,7 @@ try {
   const saved = JSON.parse(localStorage.getItem(LS_CH) || '{}');
   ['host', 'port', 'proto', 'db'].forEach((k) => { if (saved[k] !== undefined && saved[k] !== '') CH[k] = saved[k]; });
   Object.keys(CH.tables).forEach((k) => { if (saved.tables && saved.tables[k]) CH.tables[k] = saved.tables[k]; });
+  CH.resTableManual = saved.resTableManual === true;
   // На GitHub Pages учётные данные не читаются из localStorage и не сохраняются туда.
   // Очищаем ранее сохранённые user/password, если они есть.
   if (IS_GITHUB_PAGES && (saved.user || saved.password)) {
@@ -3724,7 +3745,7 @@ try {
 
 const persistCh = () => {
   try {
-    const payload = { host: CH.host, port: CH.port, proto: CH.proto, db: CH.db, tables: CH.tables };
+    const payload = { host: CH.host, port: CH.port, proto: CH.proto, db: CH.db, tables: CH.tables, resTableManual: CH.resTableManual };
     if (!IS_GITHUB_PAGES) {
       payload.user = CH.user;
       payload.password = CH.password;
@@ -3851,7 +3872,7 @@ async function chListTables(db) {
 /* Автовыбор таблиц по типовым именам. */
 const CH_TABLE_HINTS = {
   sku: ['sku', 'skus', 'itemsku'],
-  res: ['res', 'rescapacity', 'res_sp', 'resources'],
+  res: ['rescapacity', 'res', 'res_sp', 'resources'],
   prodsource: ['prodsource_sp', 'prodsource', 'prod_source', 'pds'],
   tlane: ['tlane_prod_mot', 'tlane', 'transport_lanes', 'lanes'],
   loc: ['loc', 'locations', 'loc_sp']
@@ -3864,6 +3885,15 @@ function chGuessTable(kind, names) {
     if (i >= 0) return names[i];
   }
   return '';
+}
+
+/* Старые настройки сохраняли автоматически выбранную res без признака ручного
+   выбора. Переводим её на rescapacity, но сохраняем новый явный выбор пользователя
+   и нестандартные источники. При отсутствии rescapacity работает fallback на res. */
+function chResolveResTable(current, names, manual) {
+  if (manual && current === '') return ''; // явный выбор «пропустить раздел»
+  if (names.includes(current) && (manual || String(current).toLowerCase() !== 'res')) return current;
+  return chGuessTable('res', names);
 }
 
 /* Мягкоудалённые строки отсеиваем, если в таблице есть служебные колонки.
@@ -3977,7 +4007,12 @@ async function chConnect(quiet) {
 async function chLoadTablesIntoDialog() {
   const names = await chListTables(CH.db);
   ['sku', 'res', 'prodsource', 'tlane', 'loc'].forEach((kind) => {
-    if (!CH.tables[kind] || !names.includes(CH.tables[kind])) CH.tables[kind] = chGuessTable(kind, names);
+    if (kind === 'res') {
+      if (CH.tables.res && !names.includes(CH.tables.res)) CH.resTableManual = false;
+      CH.tables.res = chResolveResTable(CH.tables.res, names, CH.resTableManual);
+    } else if (!CH.tables[kind] || !names.includes(CH.tables[kind])) {
+      CH.tables[kind] = chGuessTable(kind, names);
+    }
   });
   fillSelect($('chTblSku'), names, CH.tables.sku, '⛭ достроить из tlane/PDS');
   fillSelect($('chTblRes'), names, CH.tables.res, '⛭ пропустить раздел');
@@ -4086,9 +4121,9 @@ async function chImportModel() {
       .join(' · ');
     toast((stat || 'таблицы пусты'), stat ? 'ok' : 'warn', 'Загружено из ClickHouse · ' + CH.db);
     if (!CH.tables.sku) toast('Таблица SKU не выбрана — раздел достроен из плеч и рецептур (помечен тегом «авто»)', 'info', 'Авто-достройка', 7000);
-    if (CH.tables.res && resUsesCapacity(MODEL.res)) {
+    if (CH.tables.res && MODEL.res.length) {
       const resCount = new Set(MODEL.res.map((r) => r.id)).size;
-      toast('Раздел построен из rescapacity: показаны все периоды — строк: ' + MODEL.res.length + ', ресурсов: ' + resCount, 'info', 'Ресурсы и мощности', 7000);
+      toast('Источник: ' + CH.db + '.' + CH.tables.res + ' · строк: ' + MODEL.res.length + ', ресурсов: ' + resCount, 'info', 'Ресурсы и мощности', 7000);
     }
     if (problems.length) toast(problems.join('\n'), 'err', 'Часть разделов не загрузилась', 12000);
     if (truncated.length) toast('Разделы дочитаны не целиком (лимит ' + CH_ROW_LIMIT + ' строк): ' + truncated.join(', '), 'warn', 'Данные усечены', 12000);
@@ -4122,7 +4157,12 @@ $('chDbSel').onchange = async () => {
   renderChChip();
   try { await chLoadTablesIntoDialog(); } catch (e) { setChStatus('err', e.message); }
 };
-['chTblSku', 'chTblRes', 'chTblPds', 'chTblTlane', 'chTblLoc'].forEach((id) => { $(id).onchange = readChTablesFromDialog; });
+['chTblSku', 'chTblRes', 'chTblPds', 'chTblTlane', 'chTblLoc'].forEach((id) => {
+  $(id).onchange = () => {
+    if (id === 'chTblRes') CH.resTableManual = true;
+    readChTablesFromDialog();
+  };
+});
 $('chCheckMap').onclick = () => chCheckMapping();
 $('chLoadData').onclick = async () => {
   const ok = await chImportModel();
