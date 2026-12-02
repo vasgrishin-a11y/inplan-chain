@@ -135,8 +135,9 @@ test('bottom table renders ordered columns, keeps zeros, and paginates without l
       res: 'R', loc: 'L', datefr: '2026-06-01', periodtype: 4,
       overridebucketcapacity: 0, availbucketcapacity: 12, calendarcapacity: 24
     }));
-    const ds = { sku: [], tlane: [], pds: [], res: rows };
-    const getFilteredDataset = () => ds;
+    const ds = { sku: [], tlane: [], pds: [], res: rows, audit: [] };
+    const getTableDataset = () => ds;
+    const renderTableSelectionSwitch = () => {};
     const currentTableRows = () => rows;
     const MODEL = { audit: [] };
     const ACTIVE_TAB = 'res';
