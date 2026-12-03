@@ -1322,17 +1322,18 @@ td.cell-link:hover { text-decoration-style: solid; }
     <div class="dlg-sub">Версия данных — это проект (база вида Data_public_*). После подключения выберите нужный проект и загрузите данные. Логин и данные остаются в этом браузере.</div>
     <div class="dlg-grid">
       <label for="chHost">Хост</label>
-      <input id="chHost" type="text" placeholder="ch.company.ru" autocomplete="off" spellcheck="false">
+      <input id="chHost" type="text" value="127.0.0.1" placeholder="127.0.0.1" autocomplete="off" spellcheck="false">
       <label for="chPort">Порт</label>
-      <input id="chPort" type="text" inputmode="numeric" placeholder="443">
+      <input id="chPort" type="text" inputmode="numeric" value="8443" placeholder="8443">
       <label for="chProto">Протокол</label>
       <select id="chProto">
+        <option value="https" selected>HTTPS · 8443</option>
         <option value="http">HTTP · 8123</option>
       </select>
       <label for="chUser">Логин</label>
-      <input id="chUser" type="text" placeholder="readonly" autocomplete="off" spellcheck="false">
+      <input id="chUser" type="text" value="vasily_admin" placeholder="vasily_admin" autocomplete="off" spellcheck="false">
       <label for="chPassword">Пароль</label>
-      <input id="chPassword" type="password" placeholder="пусто — если не задан">
+      <input id="chPassword" type="password" placeholder="оставьте пустым">
     </div>
     <div class="dlg-row">
       <button type="button" class="btn-main" id="chConnect">🔌 Подключиться</button>
@@ -3776,12 +3777,19 @@ const IS_FILE_PROTOCOL = location.protocol === 'file:';
 const IS_GITHUB_PAGES = location.protocol === 'https:' && location.hostname === 'vasgrishin-a11y.github.io';
 const LOCAL_PROXY_URL = 'https://127.0.0.1:8443/api/clickhouse/proxy';
 
+/* Значения окна подключения «по умолчанию»: локальный HTTPS-прокси
+   127.0.0.1:8443, логин vasily_admin, пароль пустой. */
+const CH_DEFAULTS = Object.freeze({ host: '127.0.0.1', port: 8443, proto: 'https', user: 'vasily_admin', password: '' });
+const CH_DEFAULT_PORT_BY_PROTO = { https: 8443, http: 8123 };
+/* Автоподключение при загрузке — только если подключение уже сохраняли. */
+let CH_CONFIGURED = false;
+
 const CH = {
-  host: '',
-  port: 443,
-  proto: 'https',
-  user: '',
-  password: '',
+  host: CH_DEFAULTS.host,
+  port: CH_DEFAULTS.port,
+  proto: CH_DEFAULTS.proto,
+  user: CH_DEFAULTS.user,
+  password: CH_DEFAULTS.password,
   online: false,
   dbs: [],
   db: '',
@@ -3791,7 +3799,12 @@ const CH = {
 
 try {
   const saved = JSON.parse(localStorage.getItem(LS_CH) || '{}');
+  CH_CONFIGURED = !!saved.host;
   ['host', 'port', 'proto', 'db'].forEach((k) => { if (saved[k] !== undefined && saved[k] !== '') CH[k] = saved[k]; });
+  if (!IS_GITHUB_PAGES) {
+    if (typeof saved.user === 'string' && saved.user) CH.user = saved.user;
+    if (typeof saved.password === 'string') CH.password = saved.password;
+  }
   Object.keys(CH.tables).forEach((k) => { if (saved.tables && saved.tables[k]) CH.tables[k] = saved.tables[k]; });
   CH.resTableManual = saved.resTableManual === true;
   // На GitHub Pages учётные данные не читаются из localStorage и не сохраняются туда.
@@ -3820,21 +3833,25 @@ const persistCh = () => {
 /* Поля диалога — источник значений для chConnect и когда диалог закрыт:
    синхронизируем их с сохранённым профилем сразу при загрузке, чтобы
    тихое автоподключение работало без показа диалога. */
-$('chHost').value = CH.host || '';
-$('chPort').value = CH.port || 8123;
-$('chProto').value = CH.proto || 'http';
-if (IS_GITHUB_PAGES) {
-  $('chUser').value = '';
-  $('chPassword').value = '';
-  $('chUser').disabled = true;
-  $('chPassword').disabled = true;
-} else {
-  $('chUser').value = CH.user || '';
-  $('chPassword').value = CH.password || '';
-  $('chUser').disabled = false;
-  $('chPassword').disabled = false;
+function syncChDialogFields() {
+  $('chHost').value = CH.host || CH_DEFAULTS.host;
+  $('chPort').value = CH.port || CH_DEFAULTS.port;
+  $('chProto').value = CH.proto === 'http' ? 'http' : CH_DEFAULTS.proto;
+  if (IS_GITHUB_PAGES) {
+    // Логин показывается для справки: реальные учётные данные задаются в прокси.
+    $('chUser').value = CH_DEFAULTS.user;
+    $('chPassword').value = '';
+    $('chUser').disabled = true;
+    $('chPassword').disabled = true;
+  } else {
+    $('chUser').value = CH.user || '';
+    $('chPassword').value = CH.password || '';
+    $('chUser').disabled = false;
+    $('chPassword').disabled = false;
+  }
 }
-$('chProto').onchange = () => { $('chPort').value = 8123; };
+syncChDialogFields();
+$('chProto').onchange = () => { $('chPort').value = CH_DEFAULT_PORT_BY_PROTO[$('chProto').value] || CH_DEFAULTS.port; };
 
 /* Чип в шапке: зелёная точка и имя проекта, когда подключены; серый — нет. */
 function renderChChip() {
@@ -3987,22 +4004,8 @@ async function chSelectAll(kind, db, tbl, limit) {
 }
 /* ── Диалог ── */
 function openChDialog() {
-  $('chHost').value = CH.host || '';
-  $('chPort').value = CH.port || 8123;
-  $('chProto').value = CH.proto || 'http';
-  if (IS_GITHUB_PAGES) {
-    $('chUser').value = '';
-    $('chPassword').value = '';
-    $('chUser').disabled = true;
-    $('chPassword').disabled = true;
-    $('chProxyHint').style.display = 'block';
-  } else {
-    $('chUser').value = CH.user || '';
-    $('chPassword').value = CH.password || '';
-    $('chUser').disabled = false;
-    $('chPassword').disabled = false;
-    $('chProxyHint').style.display = 'none';
-  }
+  syncChDialogFields();
+  $('chProxyHint').style.display = IS_GITHUB_PAGES ? 'block' : 'none';
   $('chConnStatus').className = 'dlg-status';
   $('chConnStatus').textContent = CH.online ? 'Подключено' : '';
   $('chConnStatus').classList.toggle('ok', CH.online);
@@ -4031,14 +4034,14 @@ async function chConnect(quiet) {
   if (IS_GITHUB_PAGES) {
     // На публичном GitHub Pages хост/порт/протокол фиксированы для локального прокси,
     // учётные данные не требуются — они задаются в локальном процессе прокси.
-    CH.host = '127.0.0.1';
-    CH.port = 8443;
-    CH.proto = 'https';
+    CH.host = CH_DEFAULTS.host;
+    CH.port = CH_DEFAULTS.port;
+    CH.proto = CH_DEFAULTS.proto;
     CH.user = '';
     CH.password = '';
   } else {
     CH.host = $('chHost').value.trim().replace(/^https?:\/\//, '').replace(/[/:].*$/, '');
-    CH.port = Number($('chPort').value) || 443;
+    CH.port = Number($('chPort').value) || CH_DEFAULT_PORT_BY_PROTO[$('chProto').value] || CH_DEFAULTS.port;
     CH.proto = $('chProto').value;
     CH.user = $('chUser').value.trim();
     CH.password = $('chPassword').value;
@@ -4057,6 +4060,7 @@ async function chConnect(quiet) {
     fillSelect($('chDbSel'), CH.dbs, CH.db);
     await chLoadTablesIntoDialog();
     $('chSetupMore').hidden = false;
+    CH_CONFIGURED = true;
     if (!quiet) setChStatus('ok', 'Подключено: проектов ' + CH.dbs.length);
     return true;
   } catch (err) {
@@ -4239,8 +4243,8 @@ $('miChOff').onclick = chDisconnect;
 
 /* Тихое переподключение при открытии страницы, если подключение уже настраивали */
 async function chAutoConnect() {
-  if (!IS_GITHUB_PAGES && (!CH.host || !CH.user)) return;
-  if (IS_GITHUB_PAGES && !CH.host) CH.host = '127.0.0.1';
+  if (!IS_GITHUB_PAGES && (!CH_CONFIGURED || !CH.host)) return;
+  if (IS_GITHUB_PAGES && !CH.host) CH.host = CH_DEFAULTS.host;
   await chConnect(true);
 }
 
